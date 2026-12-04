@@ -1,0 +1,164 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>크루 기여도 순위표</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Apple SD Gothic Neo",sans-serif;background:#12151c;color:#e8eaf0;margin:0;padding:16px;max-width:1200px;margin:auto}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px}
+.sub{color:#8b93a7;font-size:13px;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:8px}
+.card{background:#1d2230;border-radius:10px;padding:10px}.card b{display:block;font-size:18px;margin-top:2px}.card span{font-size:12px;color:#8b93a7}
+.panel{background:#1d2230;border-radius:12px;padding:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+input,select,button{font:inherit;font-size:14px;padding:9px 12px;border-radius:8px;border:0;background:#262c3b;color:#fff}
+input{flex:1;min-width:140px}
+button{cursor:pointer}button.on{background:#5b7cff}
+svg{width:100%;height:auto;display:block}
+.dot{cursor:pointer}
+#info{min-height:44px;font-size:13px;line-height:1.6;padding:6px 4px;color:#cfd5e6}
+.legend{font-size:12px;color:#8b93a7;display:flex;gap:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.wrap{overflow-x:auto;border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid #262c3b;background:#12151c}
+th{cursor:pointer;color:#9fb0ff;position:sticky;top:0;user-select:none}
+th.act{color:#fff;background:#2a3350}
+td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3){text-align:left}
+td:nth-child(2),th:nth-child(2){position:sticky;left:0;z-index:1}
+tr.sel td{background:#2a3350}
+.bar{display:inline-block;height:6px;background:#5b7cff;border-radius:3px;vertical-align:middle;margin-left:6px}
+.pos{color:#4ade80}.neg{color:#f87171}.mut{color:#6b7389}
+.note{color:#8b93a7;font-size:12px;margin-top:12px;line-height:1.7}
+</style></head><body>
+<h1 id="t">크루 기여도</h1><div class="sub" id="s"></div>
+<div class="cards" id="c"></div>
+
+<h2>분포 그래프 <span style="font-size:12px;color:#8b93a7;font-weight:400">— 종 모양 곡선 위에 크루원을 올렸어요 · 점을 누르면 정보가 나와요</span></h2>
+<div class="panel">
+ <div class="row"><button id="m0" class="on">XP 그대로</button><button id="m1">로그 변환 (쏠림 완화)</button></div>
+ <div id="chart"></div>
+ <div id="info">점을 눌러보세요.</div>
+ <div class="legend" id="lg"></div>
+</div>
+
+<h2>순위표</h2>
+<div class="row">
+ <input id="q" placeholder="닉네임 검색 (그래프에도 표시돼요)">
+ <select id="sk"></select>
+ <button id="sd">내림차순 ▼</button>
+</div>
+<div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
+
+<div class="note">
+· z점수 = (XP − 평균) ÷ 표준편차(모집단) / T점수 = 50 + 10×z (50이 평균)<br>
+· 지분% = 개인 XP ÷ 크루 총 XP / 상위 누적% = 나보다 XP가 같거나 많은 사람들의 지분 합<br>
+· 백분위 = 나와 같거나 낮은 XP인 사람의 비율 / 일평균 = XP ÷ 가입 후 경과일(가입일 포함)<br>
+· 증가분 = 직전 기록 대비 XP 증가 / 증가지분% = 크루 전체 증가분 중 내 몫 / 동점은 공동 순위<br>
+· 로그 변환 그래프는 ln(1+XP)로 z점수를 다시 계산한 거예요. 표의 z·T점수는 XP 그대로 기준이에요.<br>
+· 표 머리글을 누르거나 위의 정렬 메뉴로 어떤 항목이든 정렬할 수 있어요.</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const ROLE_COLOR={"크루장":"#fbbf24","부크루장":"#f472b6","운영진":"#34d399","크루원":"#60a5fa"};
+const ROLE_ORDER={"크루장":0,"부크루장":1,"운영진":2,"크루원":3};
+const COLS=[["rank","순위"],["name","닉네임"],["role","역할"],["xp","XP"],["share","지분%"],["cum","상위 누적%"],["z","z점수"],["T","T점수"],["pct","백분위"],["perDay","일평균XP"],["delta","증가분"],["dshare","증가지분%"],["dRank","증가순위"]];
+const ASC_DEFAULT=["rank","name","role","cum","dRank"];
+let rows=[],cur=null,prev=null,stat={},key="xp",dir=-1,useLog=false,sel=null;
+const f=(n,d=0)=>n==null||isNaN(n)?"-":n.toLocaleString("ko-KR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const day=(a,b)=>Math.round((new Date(a)-new Date(b))/864e5);
+const lab=s=>s.date+(s.time?" "+s.time:"");
+
+fetch("data.json?"+Date.now()).then(r=>r.json()).then(D=>{
+ const S=D.snapshots;cur=S[S.length-1];prev=S.length>1?S[S.length-2]:null;
+ rows=cur.members.map(x=>({...x}));
+ const n=rows.length,tot=rows.reduce((a,x)=>a+x.xp,0),mean=tot/n;
+ const sd=Math.sqrt(rows.reduce((a,x)=>a+(x.xp-mean)**2,0)/n);
+ const pm=prev?Object.fromEntries(prev.members.map(x=>[x.name,x.xp])):{};
+ rows.forEach(x=>{
+  x.rank=1+rows.filter(y=>y.xp>x.xp).length;
+  x.cum=rows.filter(y=>y.xp>=x.xp).reduce((a,y)=>a+y.xp,0)/tot*100;
+  x.share=x.xp/tot*100;x.z=sd?(x.xp-mean)/sd:0;x.T=50+10*x.z;
+  x.pct=rows.filter(y=>y.xp<=x.xp).length/n*100;
+  x.perDay=x.xp/Math.max(1,day(cur.date,x.joined)+1);
+  x.delta=prev&&x.name in pm?x.xp-pm[x.name]:null;
+ });
+ const totD=rows.reduce((a,x)=>a+(x.delta||0),0);
+ rows.forEach(x=>{x.dshare=x.delta!=null&&totD>0?x.delta/totD*100:null;
+  x.dRank=x.delta!=null?1+rows.filter(y=>y.delta!=null&&y.delta>x.delta).length:null});
+ const sx=rows.map(x=>x.xp).sort((a,b)=>a-b);
+ stat={n,tot,mean,sd,med:n%2?sx[(n-1)/2]:(sx[n/2-1]+sx[n/2])/2,
+  top3:sx.slice(-3).reduce((a,b)=>a+b,0)/tot*100,zero:sx.filter(v=>v==0).length,
+  totD,act:rows.filter(x=>x.delta>0).length};
+ $("t").textContent=(D.crew||"크루")+" 크루 기여도";
+ $("s").textContent="기준 "+lab(cur)+" · "+n+"명"+(prev?" · 비교 대상 "+lab(prev):"");
+ const cards=[["총 XP",f(tot)],["평균",f(mean)],["중앙값",f(stat.med)],["표준편차",f(sd)],["상위3 지분",f(stat.top3,1)+"%"],["0XP 인원",stat.zero+"명"]];
+ if(prev)cards.push(["직전 대비 증가",(totD>=0?"+":"")+f(totD)],["XP 오른 인원",stat.act+"명"]);
+ $("c").innerHTML=cards.map(a=>`<div class="card"><span>${a[0]}</span><b>${a[1]}</b></div>`).join("");
+ $("lg").innerHTML=Object.entries(ROLE_COLOR).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join("")+'<span>점선 = 평균(z=0, T=50)</span>';
+ $("sk").innerHTML=COLS.map(c=>`<option value="${c[0]}">${c[1]}</option>`).join("");
+ $("h").onclick=e=>{const k=e.target.dataset.k;if(k)setSort(k,k==key?-dir:null)};
+ $("sk").onchange=e=>setSort(e.target.value,null);
+ $("sd").onclick=()=>setSort(key,-dir);
+ $("q").oninput=()=>{drawTable();drawChart()};
+ $("m0").onclick=()=>setMode(false);$("m1").onclick=()=>setMode(true);
+ $("chart").onclick=e=>{const c=e.target.closest(".dot");if(c){sel=rows[+c.dataset.i].name;showInfo();drawChart();drawTable()}};
+ setSort("xp",-1);drawChart();
+});
+
+function setSort(k,d){key=k;dir=d!=null?d:(ASC_DEFAULT.includes(k)?1:-1);
+ $("sk").value=k;$("sd").textContent=dir>0?"오름차순 ▲":"내림차순 ▼";
+ $("h").innerHTML=COLS.map(c=>`<th data-k="${c[0]}" class="${c[0]==k?"act":""}">${c[1]}${c[0]==k?(dir>0?" ▲":" ▼"):""}</th>`).join("");
+ drawTable()}
+function setMode(l){useLog=l;$("m0").className=l?"":"on";$("m1").className=l?"on":"";drawChart()}
+
+function showInfo(){const x=rows.find(r=>r.name==sel);if(!x)return;
+ $("info").innerHTML=`<b>${x.name}</b> (${x.role}) · ${x.rank}위 · ${f(x.xp)} XP · 지분 ${f(x.share,2)}% · z ${f(x.z,2)} · T ${f(x.T,1)} · 백분위 ${f(x.pct,0)}`+(x.delta!=null?` · 증가 +${f(x.delta)} (${x.dRank}위)`:"")}
+
+function drawTable(){
+ const w=$("q").value.trim().toLowerCase(),max=Math.max(...rows.map(x=>x.xp));
+ const val=(x)=>key=="role"?ROLE_ORDER[x.role]:x[key];
+ const r=rows.filter(x=>x.name.toLowerCase().includes(w)).sort((a,b)=>{
+  const A=val(a),B=val(b);
+  if(A==null&&B==null)return 0;if(A==null)return 1;if(B==null)return -1;
+  const c=typeof A=="string"?A.localeCompare(B,"ko"):(A>B?1:A<B?-1:0);
+  return c*dir||(b.xp-a.xp)});
+ $("b").innerHTML=r.map(x=>`<tr class="${x.name==sel?"sel":""}"><td>${x.rank}</td><td>${x.name}</td><td>${x.role}</td><td>${f(x.xp)}<span class="bar" style="width:${x.xp/max*60}px"></span></td><td>${f(x.share,2)}</td><td>${f(x.cum,1)}</td><td class="${x.z>=0?"pos":"neg"}">${f(x.z,2)}</td><td>${f(x.T,1)}</td><td>${f(x.pct,0)}</td><td>${f(x.perDay)}</td><td class="${x.delta>0?"pos":"mut"}">${x.delta==null?"-":(x.delta>0?"+":"")+f(x.delta)}</td><td>${f(x.dshare,1)}</td><td>${x.dRank??"-"}</td></tr>`).join("");
+}
+
+function drawChart(){
+ const W=920,PL=24,PR=24,R=4.5,D=2*R+1,CH=130;
+ const v=rows.map(x=>useLog?Math.log(1+x.xp):x.xp);
+ const mu=v.reduce((a,b)=>a+b,0)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-mu)**2,0)/v.length)||1;
+ const z=v.map(a=>(a-mu)/sd);
+ const zmin=Math.min(-3,Math.floor(Math.min(...z)-0.3)),zmax=Math.max(3,Math.ceil(Math.max(...z)+0.4));
+ const X=a=>PL+(a-zmin)/(zmax-zmin)*(W-PL-PR),pdf=a=>Math.exp(-a*a/2)/Math.sqrt(2*Math.PI);
+ // 같은 자리에 겹치는 점은 위로 쌓기
+ const bins={};rows.forEach((x,i)=>{const b=Math.round(X(z[i])/D);(bins[b]=bins[b]||[]).push(i)});
+ let maxK=0;Object.values(bins).forEach(a=>{a.sort((p,q)=>rows[p].xp-rows[q].xp);maxK=Math.max(maxK,a.length)});
+ const TOP=60,baseY=TOP+maxK*D+CH+10,H=baseY+56;
+ const Y=a=>baseY-pdf(a)/0.3989*CH;
+ const pos={};Object.entries(bins).forEach(([b,a])=>{const bz=zmin+((+b*D)-PL)/(W-PL-PR)*(zmax-zmin);
+  a.forEach((i,k)=>{pos[i]={x:X(z[i]),y:Y(bz)-R-3-k*D}})});
+ const w=$("q").value.trim().toLowerCase();
+ const byXp=[...rows.keys()].sort((a,b)=>rows[b].xp-rows[a].xp);
+ const lbl=new Set(byXp.slice(0,6));
+ if(w){let c=0;rows.forEach((x,i)=>{if(x.name.toLowerCase().includes(w)&&c++<8)lbl.add(i)})}
+ const si=rows.findIndex(x=>x.name==sel);if(si>=0)lbl.add(si);
+ let path="",fill="";
+ for(let a=zmin;a<=zmax+1e-9;a+=0.05){path+=(path?"L":"M")+X(a).toFixed(1)+","+Y(a).toFixed(1)}
+ fill=path+`L${X(zmax)},${baseY}L${X(zmin)},${baseY}Z`;
+ let s=`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+ <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b7cff" stop-opacity=".35"/><stop offset="1" stop-color="#5b7cff" stop-opacity=".03"/></linearGradient></defs>
+ <path d="${fill}" fill="url(#g)"/><path d="${path}" fill="none" stroke="#8fa4ff" stroke-width="2"/>
+ <line x1="${PL}" x2="${W-PR}" y1="${baseY}" y2="${baseY}" stroke="#3a4258"/>
+ <line x1="${X(0)}" x2="${X(0)}" y1="${Y(0)-8}" y2="${baseY}" stroke="#fff" stroke-opacity=".5" stroke-dasharray="4 4"/>`;
+ for(let a=Math.ceil(zmin);a<=Math.floor(zmax);a++){
+  s+=`<line x1="${X(a)}" x2="${X(a)}" y1="${baseY}" y2="${baseY+5}" stroke="#3a4258"/><text x="${X(a)}" y="${baseY+20}" fill="#9fb0ff" font-size="13" text-anchor="middle">z ${a}</text><text x="${X(a)}" y="${baseY+36}" fill="#6b7389" font-size="11" text-anchor="middle">T ${50+10*a}</text>`}
+ rows.forEach((x,i)=>{const p=pos[i],m=w&&x.name.toLowerCase().includes(w),on=i==si;
+  s+=`<circle class="dot" data-i="${i}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${m||on?R+2:R}" fill="${ROLE_COLOR[x.role]||"#60a5fa"}" stroke="${m||on?"#fff":"#12151c"}" stroke-width="${m||on?2:1}"/>`});
+ [...lbl].sort((a,b)=>pos[a].x-pos[b].x).forEach((i,k)=>{const p=pos[i],end=p.x>W-90,st=p.x<90;
+  s+=`<text x="${p.x}" y="${p.y-R-6-(k%3)*13}" fill="#fff" font-size="12" text-anchor="${end?"end":st?"start":"middle"}" pointer-events="none">${rows[i].name}</text>`});
+ s+=`<text x="${X(0)+6}" y="${Y(0)-12}" fill="#cfd5e6" font-size="11">평균</text></svg>`;
+ $("chart").innerHTML=s;
+}
+</script></body></html>
