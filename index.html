@@ -83,7 +83,7 @@ fetch("data.json?"+Date.now()).then(r=>r.json()).then(D=>{
   x.share=x.xp/tot*100;x.z=sd?(x.xp-mean)/sd:0;x.T=50+10*x.z;
   x.pct=rows.filter(y=>y.xp<=x.xp).length/n*100;
   x.perDay=x.xp/Math.max(1,day(cur.date,x.joined)+1);
-  x.delta=prev&&x.name in pm?x.xp-pm[x.name]:null;
+  const pn=x.name in pm?x.name:(x.aka&&x.aka in pm?x.aka:null);x.delta=prev&&pn?x.xp-pm[pn]:null;
  });
  const totD=rows.reduce((a,x)=>a+(x.delta||0),0);
  rows.forEach(x=>{x.dshare=x.delta!=null&&totD>0?x.delta/totD*100:null;
