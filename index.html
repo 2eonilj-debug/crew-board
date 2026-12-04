@@ -14,7 +14,7 @@ input,select,button{font:inherit;font-size:14px;padding:9px 12px;border-radius:8
 input{flex:1;min-width:140px}
 button{cursor:pointer}button.on{background:#5b7cff}
 svg{width:100%;height:auto;display:block}
-.dot{cursor:pointer}
+.dot,.lb{cursor:pointer}
 #info{min-height:44px;font-size:13px;line-height:1.6;padding:6px 4px;color:#cfd5e6}
 .legend{font-size:12px;color:#8b93a7;display:flex;gap:12px;flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
@@ -28,6 +28,7 @@ td:nth-child(2),th:nth-child(2){position:sticky;left:0;z-index:1}
 tr.sel td{background:#2a3350}
 .bar{display:inline-block;height:6px;background:#5b7cff;border-radius:3px;vertical-align:middle;margin-left:6px}
 .pos{color:#4ade80}.neg{color:#f87171}.mut{color:#6b7389}
+.bh{font-size:12px;color:#9fb0ff;margin:12px 0 2px}.chip{display:inline-block;margin:3px;padding:4px 9px;border-radius:14px;background:#262c3b;border-left:4px solid #60a5fa;font-size:12px;cursor:pointer}.chip small{color:#8b93a7}.chip.on{outline:2px solid #fff}
 .note{color:#8b93a7;font-size:12px;margin-top:12px;line-height:1.7}
 </style></head><body>
 <h1 id="t">크루 기여도</h1><div class="sub" id="s"></div>
@@ -35,18 +36,20 @@ tr.sel td{background:#2a3350}
 
 <h2>순위표</h2>
 <div class="row">
- <input id="q" placeholder="닉네임 검색 (그래프에도 표시돼요)">
+ <input id="q" placeholder="내 닉네임 검색 → 그래프에 표시돼요">
  <select id="sk"></select>
  <button id="sd">내림차순 ▼</button>
 </div>
 <div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
 
-<h2>분포 그래프 <span style="font-size:12px;color:#8b93a7;font-weight:400">— 종 모양 곡선 위에 크루원을 올렸어요 · 점을 누르면 정보가 나와요</span></h2>
+<h2>분포 그래프 <span style="font-size:12px;color:#8b93a7;font-weight:400">— 한 점 = 한 명 · 내 점이나 이름을 누르면 그래프에 이름이 뜨고 주변이 확대돼요 · '내 계정으로 저장'하면 다음부터 자동으로 표시돼요</span></h2>
 <div class="panel">
  <div class="row"><button id="m0" class="on">XP 그대로</button><button id="m1">로그 변환 (쏠림 완화)</button></div>
  <div id="chart"></div>
+ <div id="zoom"></div>
  <div id="info">점을 눌러보세요.</div>
  <div class="legend" id="lg"></div>
+ <div id="roster"></div>
 </div>
 
 <div class="note">
@@ -94,15 +97,17 @@ fetch("data.json?"+Date.now()).then(r=>r.json()).then(D=>{
  const cards=[["총 XP",f(tot)],["평균",f(mean)],["중앙값",f(stat.med)],["표준편차",f(sd)],["상위3 지분",f(stat.top3,1)+"%"],["0XP 인원",stat.zero+"명"]];
  if(prev)cards.push(["직전 대비 증가",(totD>=0?"+":"")+f(totD)],["XP 오른 인원",stat.act+"명"]);
  $("c").innerHTML=cards.map(a=>`<div class="card"><span>${a[0]}</span><b>${a[1]}</b></div>`).join("");
- $("lg").innerHTML=Object.entries(ROLE_COLOR).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join("")+'<span>점선 = 평균(z=0, T=50)</span>';
+ $("lg").innerHTML=Object.entries(ROLE_COLOR).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join("")+'<span>점선 = 평균(z=0, T=50)</span><span>겹치는 점은 옆으로 살짝 벌려 놓았어요</span>';
  $("sk").innerHTML=COLS.map(c=>`<option value="${c[0]}">${c[1]}</option>`).join("");
  $("h").onclick=e=>{const k=e.target.dataset.k;if(k)setSort(k,k==key?-dir:null)};
  $("sk").onchange=e=>setSort(e.target.value,null);
  $("sd").onclick=()=>setSort(key,-dir);
  $("q").oninput=()=>{drawTable();drawChart()};
  $("m0").onclick=()=>setMode(false);$("m1").onclick=()=>setMode(true);
- $("chart").onclick=e=>{const c=e.target.closest(".dot");if(c){sel=rows[+c.dataset.i].name;showInfo();drawChart();drawTable()}};
- setSort("xp",-1);drawChart();
+ $("chart").onclick=pick;$("info").onclick=pick;$("zoom").onclick=pick;$("roster").onclick=pick;$("b").onclick=e=>{const t=e.target.closest("tr");if(t){sel=rows[+t.dataset.i].name;showInfo();drawChart();drawTable()}};
+ setSort("xp",-1);
+ const m0=lsGet();if(m0&&rows.some(x=>x.name==m0)){ME=m0;sel=m0;showInfo()}
+ drawChart();
 });
 
 function setSort(k,d){key=k;dir=d!=null?d:(ASC_DEFAULT.includes(k)?1:-1);
@@ -112,7 +117,7 @@ function setSort(k,d){key=k;dir=d!=null?d:(ASC_DEFAULT.includes(k)?1:-1);
 function setMode(l){useLog=l;$("m0").className=l?"":"on";$("m1").className=l?"on":"";drawChart()}
 
 function showInfo(){const x=rows.find(r=>r.name==sel);if(!x)return;
- $("info").innerHTML=`<b>${x.name}</b> (${x.role}) · ${x.rank}위 · ${f(x.xp)} XP · 지분 ${f(x.share,2)}% · z ${f(x.z,2)} · T ${f(x.T,1)} · 백분위 ${f(x.pct,0)}`+(x.delta!=null?` · 증가 +${f(x.delta)} (${x.dRank}위)`:"")}
+ $("info").innerHTML=`<b>${esc(x.name)}</b> (${x.role}) · ${x.rank}위 · ${f(x.xp)} XP · 지분 ${f(x.share,2)}% · z ${f(x.z,2)} · T ${f(x.T,1)} · 백분위 ${f(x.pct,0)}`+(x.delta!=null?` · 증가 +${f(x.delta)} (${x.dRank}위)`:"")+` <button id="setme" style="padding:3px 10px;font-size:12px">${ME==x.name?"★ 내 계정 (해제)":"☆ 내 계정으로 저장"}</button>`}
 
 function drawTable(){
  const w=$("q").value.trim().toLowerCase(),max=Math.max(...rows.map(x=>x.xp));
@@ -122,43 +127,131 @@ function drawTable(){
   if(A==null&&B==null)return 0;if(A==null)return 1;if(B==null)return -1;
   const c=typeof A=="string"?A.localeCompare(B,"ko"):(A>B?1:A<B?-1:0);
   return c*dir||(b.xp-a.xp)});
- $("b").innerHTML=r.map(x=>`<tr class="${x.name==sel?"sel":""}"><td>${x.rank}</td><td>${x.name}</td><td>${x.role}</td><td>${f(x.xp)}<span class="bar" style="width:${x.xp/max*60}px"></span></td><td>${f(x.share,2)}</td><td>${f(x.cum,1)}</td><td class="${x.z>=0?"pos":"neg"}">${f(x.z,2)}</td><td>${f(x.T,1)}</td><td>${f(x.pct,0)}</td><td>${f(x.perDay)}</td><td class="${x.delta>0?"pos":"mut"}">${x.delta==null?"-":(x.delta>0?"+":"")+f(x.delta)}</td><td>${f(x.dshare,1)}</td><td>${x.dRank??"-"}</td></tr>`).join("");
+ $("b").innerHTML=r.map(x=>`<tr data-i="${rows.indexOf(x)}" class="${x.name==sel?"sel":""}"><td>${x.rank}</td><td>${x.name}</td><td>${x.role}</td><td>${f(x.xp)}<span class="bar" style="width:${x.xp/max*60}px"></span></td><td>${f(x.share,2)}</td><td>${f(x.cum,1)}</td><td class="${x.z>=0?"pos":"neg"}">${f(x.z,2)}</td><td>${f(x.T,1)}</td><td>${f(x.pct,0)}</td><td>${f(x.perDay)}</td><td class="${x.delta>0?"pos":"mut"}">${x.delta==null?"-":(x.delta>0?"+":"")+f(x.delta)}</td><td>${f(x.dshare,1)}</td><td>${x.dRank??"-"}</td></tr>`).join("");
 }
 
+const OFFS=(()=>{const a=[];for(let dx=-170;dx<=170;dx++)for(let dy=-70;dy<=70;dy++)a.push([dx,dy,dx*dx+dy*dy]);a.sort((p,q)=>p[2]-q[2]);return a})();
+const SW={};let ME=null;
+const lsGet=()=>{try{return localStorage.getItem('crewMe')}catch(e){return null}};
+const lsSet=v=>{try{v?localStorage.setItem('crewMe',v):localStorage.removeItem('crewMe')}catch(e){}};
+const R=5,D2=121,FS=12,SP=14.2,SA=Math.sin(Math.PI/3),CA=0.5;
+const tw=s=>[...s].reduce((a,c)=>a+(c.charCodeAt(0)>0x2e80?FS+0.5:FS*0.58),0)+2;
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+
+// 점 배치: 큰 XP부터 제 자리에 놓고, 겹치면 가장 가까운 빈자리로
+function swarm(xs,order){const placed=[],off=new Array(xs.length);
+ order.forEach(k=>{off[k]=[0,0];
+  for(const o of OFFS){const px=xs[k]+o[0],py=o[1];let ok=true;
+   for(const q of placed){const ex=q[0]-px,ey=q[1]-py;if(ex*ex+ey*ey<D2){ok=false;break}}
+   if(ok){placed.push([px,py]);off[k]=[o[0],o[1]];break}}});
+ return off}
+
+// 이름표 간격 벌리기 (점 위치 근처에 가운데 정렬로 펼침)
+function spread(L,xmin,xmax){if(!L.length)return;
+ const f1=[],b1=[];
+ L.forEach((o,i)=>f1[i]=i?Math.max(o.want,f1[i-1]+SP):o.want);
+ for(let i=L.length-1;i>=0;i--)b1[i]=i<L.length-1?Math.min(L[i].want,b1[i+1]-SP):L[i].want;
+ L.forEach((o,i)=>o.p=(f1[i]+b1[i])/2);
+ if(L[L.length-1].p>xmax){L[L.length-1].p=xmax;for(let i=L.length-2;i>=0;i--)L[i].p=Math.min(L[i].p,L[i+1].p-SP)}
+ if(L[0].p<xmin){L[0].p=xmin;for(let i=1;i<L.length;i++)L[i].p=Math.max(L[i].p,L[i-1].p+SP)}}
+
+// 부채꼴 이름표: 점은 가운데에 모으고, 이름은 위·아래 줄에 비스듬히 나란히 세운 뒤 선으로 연결
+function fanStrip(items,W,xmin,xmax,w){
+ const si=rows.findIndex(x=>x.name==sel);
+ const order=[...items.keys()].sort((a,b)=>rows[items[b].i].xp-rows[items[a].i].xp);
+ const off=swarm(items.map(t=>t.x0),order);
+ const dys=off.map(o=>o[1]),mn=Math.min(...dys),mx=Math.max(...dys);
+ const LH=Math.ceil(Math.max(...items.map(t=>tw(t.text)))*SA)+10;
+ const CY=LH+12+R+2-mn,topBase=LH,botBase=CY+mx+R+14,H=botBase+LH;
+ let tg=0;
+ const P=items.map((t,k)=>{const dx=off[k][0],dy=off[k][1];
+  const top=dy<0?true:dy>0?false:(tg++%2==0);
+  return {...t,k,x:t.x0+dx,y:CY+dy,top,want:t.x0+dx}});
+ const lanes=[P.filter(p=>p.top),P.filter(p=>!p.top)];
+ lanes.forEach(L=>{L.sort((a,b)=>a.x-b.x||a.y-b.y);spread(L,xmin,xmax)});
+ let lines="",dots="",texts="";
+ P.forEach(p=>{const x=rows[p.i],isS=p.i==si,mt=w&&x.name.toLowerCase().includes(w);
+  const by=p.top?topBase:botBase;
+  lines+=`<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.p.toFixed(1)}" y2="${by}" stroke="${isS?"#fbbf24":mt?"#fff":"#8b93a7"}" stroke-opacity="${isS||mt?1:.38}" stroke-width="${isS?1.6:.8}"/>`;
+  dots+=`<circle class="dot" data-i="${p.i}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isS||mt?R+1.5:R}" fill="${ROLE_COLOR[x.role]||"#60a5fa"}" stroke="${isS||mt?"#fff":"#171b26"}" stroke-width="${isS||mt?2:1}"/>`;
+  const tr=p.top?`translate(${p.p.toFixed(1)},${topBase-3}) rotate(-60)`:`translate(${p.p.toFixed(1)},${botBase+3}) rotate(60)`;
+  texts+=`<text class="lb" data-i="${p.i}" transform="${tr}" dy=".35em" font-size="${FS}" fill="${isS||mt?"#fff":"#b4bdd6"}" font-weight="${isS||mt?700:400}">${esc(p.text)}</text>`});
+ return {svg:lines+dots+texts,H,ys:[topBase,botBase]}}
+
 function drawChart(){
- const W=920,PL=24,PR=24,R=4.5,D=2*R+1,CH=130;
+ const W=920,PL=26,PR=26,CH=130;
  const v=rows.map(x=>useLog?Math.log(1+x.xp):x.xp);
  const mu=v.reduce((a,b)=>a+b,0)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-mu)**2,0)/v.length)||1;
  const z=v.map(a=>(a-mu)/sd);
  const zmin=Math.min(-3,Math.floor(Math.min(...z)-0.3)),zmax=Math.max(3,Math.ceil(Math.max(...z)+0.4));
  const X=a=>PL+(a-zmin)/(zmax-zmin)*(W-PL-PR),pdf=a=>Math.exp(-a*a/2)/Math.sqrt(2*Math.PI);
- // 같은 자리에 겹치는 점은 위로 쌓기
- const bins={};rows.forEach((x,i)=>{const b=Math.round(X(z[i])/D);(bins[b]=bins[b]||[]).push(i)});
- let maxK=0;Object.values(bins).forEach(a=>{a.sort((p,q)=>rows[p].xp-rows[q].xp);maxK=Math.max(maxK,a.length)});
- const TOP=60,baseY=TOP+maxK*D+CH+10,H=baseY+56;
- const Y=a=>baseY-pdf(a)/0.3989*CH;
- const pos={};Object.entries(bins).forEach(([b,a])=>{const bz=zmin+((+b*D)-PL)/(W-PL-PR)*(zmax-zmin);
-  a.forEach((i,k)=>{pos[i]={x:X(z[i]),y:Y(bz)-R-3-k*D}})});
- const w=$("q").value.trim().toLowerCase();
- const byXp=[...rows.keys()].sort((a,b)=>rows[b].xp-rows[a].xp);
- const lbl=new Set(byXp.slice(0,6));
- if(w){let c=0;rows.forEach((x,i)=>{if(x.name.toLowerCase().includes(w)&&c++<8)lbl.add(i)})}
- const si=rows.findIndex(x=>x.name==sel);if(si>=0)lbl.add(si);
- let path="",fill="";
- for(let a=zmin;a<=zmax+1e-9;a+=0.05){path+=(path?"L":"M")+X(a).toFixed(1)+","+Y(a).toFixed(1)}
- fill=path+`L${X(zmax)},${baseY}L${X(zmin)},${baseY}Z`;
+ const zAt=px=>zmin+(px-PL)/(W-PL-PR)*(zmax-zmin);
+ const yr=a=>-pdf(a)/0.3989*CH;            // 곡선 높이 (바닥 기준, 위쪽이 음수)
+ const w=$("q").value.trim().toLowerCase(),si=rows.findIndex(x=>x.name==sel);
+ // 점 배치: 곡선 위에 얹고, 겹치면 곡선 위쪽 빈자리(둥근 언덕)로 퍼뜨림
+ const key2="c"+(useLog?1:0);
+ if(!SW[key2]){const order=[...rows.keys()].sort((a,b)=>rows[b].xp-rows[a].xp),placed=[],pos=[];
+  order.forEach(i=>{const x0=X(z[i]),y0=yr(z[i])-R-2;pos[i]=[x0,y0];
+   for(const o of OFFS){if(o[1]>0)continue;const px=x0+o[0],py=y0+o[1];
+    if(px<PL||px>W-PR)continue;
+    if(py>yr(zAt(px))-R-1)continue;           // 곡선 아래로 파고들지 않게
+    let ok=true;for(const q of placed){const ex=q[0]-px,ey=q[1]-py;if(ex*ex+ey*ey<D2){ok=false;break}}
+    if(ok){placed.push([px,py]);pos[i]=[px,py];break}}});
+  SW[key2]=pos}
+ const P0=SW[key2],minY=Math.min(...P0.map(p=>p[1]));
+ const mi=ME?rows.findIndex(x=>x.name==ME):-1;
+ const LAB=new Set([...rows.keys()].sort((a,b)=>rows[b].xp-rows[a].xp).slice(0,5));
+ if(si>=0)LAB.add(si);if(mi>=0)LAB.add(mi);
+ if(w){let c=0;rows.forEach((x,i)=>{if(x.name.toLowerCase().includes(w)&&c++<8)LAB.add(i)})}
+ const LH=Math.max(80,Math.ceil(Math.max(...[...LAB].map(i=>tw(rows[i].name+" (나)")+6))*SA)+12);
+ const topBase=LH,baseY=topBase+18-minY+R,H=baseY+52;
+ const P=rows.map((x,i)=>({i,x:P0[i][0],y:baseY+P0[i][1],want:P0[i][0]}));
+ const lane=P.filter(p=>LAB.has(p.i)).sort((a,b)=>a.x-b.x||a.y-b.y);spread(lane,10,W-70);
+ let path="";for(let a=zmin;a<=zmax+1e-9;a+=0.05)path+=(path?"L":"M")+X(a).toFixed(1)+","+(baseY+yr(a)).toFixed(1);
+ const fill=path+`L${X(zmax)},${baseY}L${X(zmin)},${baseY}Z`;
  let s=`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
- <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b7cff" stop-opacity=".35"/><stop offset="1" stop-color="#5b7cff" stop-opacity=".03"/></linearGradient></defs>
- <path d="${fill}" fill="url(#g)"/><path d="${path}" fill="none" stroke="#8fa4ff" stroke-width="2"/>
- <line x1="${PL}" x2="${W-PR}" y1="${baseY}" y2="${baseY}" stroke="#3a4258"/>
- <line x1="${X(0)}" x2="${X(0)}" y1="${Y(0)-8}" y2="${baseY}" stroke="#fff" stroke-opacity=".5" stroke-dasharray="4 4"/>`;
- for(let a=Math.ceil(zmin);a<=Math.floor(zmax);a++){
-  s+=`<line x1="${X(a)}" x2="${X(a)}" y1="${baseY}" y2="${baseY+5}" stroke="#3a4258"/><text x="${X(a)}" y="${baseY+20}" fill="#9fb0ff" font-size="13" text-anchor="middle">z ${a}</text><text x="${X(a)}" y="${baseY+36}" fill="#6b7389" font-size="11" text-anchor="middle">T ${50+10*a}</text>`}
- rows.forEach((x,i)=>{const p=pos[i],m=w&&x.name.toLowerCase().includes(w),on=i==si;
-  s+=`<circle class="dot" data-i="${i}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${m||on?R+2:R}" fill="${ROLE_COLOR[x.role]||"#60a5fa"}" stroke="${m||on?"#fff":"#12151c"}" stroke-width="${m||on?2:1}"/>`});
- [...lbl].sort((a,b)=>pos[a].x-pos[b].x).forEach((i,k)=>{const p=pos[i],end=p.x>W-90,st=p.x<90;
-  s+=`<text x="${p.x}" y="${p.y-R-6-(k%3)*13}" fill="#fff" font-size="12" text-anchor="${end?"end":st?"start":"middle"}" pointer-events="none">${rows[i].name}</text>`});
- s+=`<text x="${X(0)+6}" y="${Y(0)-12}" fill="#cfd5e6" font-size="11">평균</text></svg>`;
+ <path d="${fill}" fill="rgba(91,124,255,0.22)"/><path d="${path}" fill="none" stroke="#8fa4ff" stroke-width="2"/>
+ <line x1="${PL}" x2="${W-PR}" y1="${baseY}" y2="${baseY}" stroke="#3a4258"/>`;
+ for(let a=Math.ceil(zmin);a<=Math.floor(zmax);a++)
+  s+=`<line x1="${X(a)}" x2="${X(a)}" y1="${baseY}" y2="${baseY+5}" stroke="#3a4258"/><text x="${X(a)}" y="${baseY+20}" fill="#9fb0ff" font-size="13" text-anchor="middle">z ${a}</text><text x="${X(a)}" y="${baseY+35}" fill="#6b7389" font-size="11" text-anchor="middle">T ${50+10*a}</text>`;
+ s+=`<line x1="${X(0)}" x2="${X(0)}" y1="${topBase}" y2="${baseY}" stroke="#fff" stroke-opacity=".3" stroke-dasharray="4 4"/>`;
+ let lines="",dots="",texts="",rings="";
+ P.forEach(p=>{const x=rows[p.i],isS=p.i==si,isM=p.i==mi,mt=w&&x.name.toLowerCase().includes(w);
+  const hot=isS||isM||mt;
+  dots+=`<circle class="dot" data-i="${p.i}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${hot?R+1.5:R}" fill="${ROLE_COLOR[x.role]||"#60a5fa"}" stroke="${hot?"#fff":"#12151c"}" stroke-width="${hot?2:1}"/>`;
+  if(isS)rings+=`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${R+6}" fill="none" stroke="#fbbf24" stroke-width="2.5" pointer-events="none"/>`;
+  else if(isM)rings+=`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${R+6}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 3" pointer-events="none"/>`;});
+ lane.forEach(p=>{const x=rows[p.i],isS=p.i==si,isM=p.i==mi,mt=w&&x.name.toLowerCase().includes(w),hot=isS||isM||mt;
+  lines+=`<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.p.toFixed(1)}" y2="${topBase}" stroke="${isS?"#fbbf24":hot?"#fff":"#8b93a7"}" stroke-opacity="${hot?1:.45}" stroke-width="${isS?1.8:hot?1.3:.8}"/>`;
+  texts+=`<text class="lb" data-i="${p.i}" transform="translate(${p.p.toFixed(1)},${topBase-3}) rotate(-60)" dy=".35em" font-size="${hot?FS+2:FS}" fill="${isS?"#fbbf24":hot?"#fff":"#b4bdd6"}" font-weight="${hot?700:400}">${esc(x.name)}${isM&&!isS?" (나)":""}</text>`});
+ s+=lines+rings+dots+texts+"</svg>";
  $("chart").innerHTML=s;
+ drawZoom(v);drawRoster(z);
 }
+
+// 선택한 사람 주변 확대 (XP가 비슷한 15명을 크게 펼쳐서 보여줌)
+function drawZoom(v){
+ const si=rows.findIndex(x=>x.name==sel);
+ if(si<0){$("zoom").innerHTML="";return}
+ const order=[...rows.keys()].sort((a,b)=>rows[b].xp-rows[a].xp),n=order.length;
+ const p=order.indexOf(si),st=Math.max(0,Math.min(p-7,n-15)),ids=order.slice(st,st+Math.min(15,n));
+ const vs=ids.map(i=>v[i]);let lo=Math.min(...vs),hi=Math.max(...vs);if(hi-lo<1e-9){lo-=1;hi+=1}
+ const W=920,xa=30,xb=W-90;
+ const items=ids.map(i=>({i,x0:xa+(v[i]-lo)/(hi-lo)*(xb-xa),text:rows[i].name+"  "+f(rows[i].xp)}));
+ const fs=fanStrip(items,W,10,W-64,"");
+ const H=fs.H+6;
+ const a=rows[ids[0]],b=rows[ids[ids.length-1]];
+ $("zoom").innerHTML=`<div class="bh" style="font-size:13px;color:#fff">🔍 ${esc(rows[si].name)} 주변 확대 · ${a.rank}위~${b.rank}위 (XP ${f(b.xp)} ~ ${f(a.xp)}) <span class="chip" id="clr">선택 해제 ✕</span></div><svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="0" width="${W-8}" height="${H-2}" rx="10" fill="#171b26"/>${fs.svg}</svg>`;
+}
+
+function drawRoster(z){
+ const B=[[3,99,"z 3 이상"],[2,3,"z 2 ~ 3"],[1,2,"z 1 ~ 2"],[0,1,"z 0 ~ 1"],[-1,0,"z -1 ~ 0"],[-99,-1,"z -1 미만"]];
+ $("roster").innerHTML="<div class='bh' style='font-size:13px;color:#fff'>전체 명단 (z점수 구간별 · 이름을 누르면 주변이 확대돼요)</div>"+B.map(([lo,hi,t])=>{
+  const ids=rows.map((x,i)=>i).filter(i=>z[i]>=lo&&z[i]<hi).sort((a,b)=>rows[b].xp-rows[a].xp);
+  return ids.length?`<div class="bh">${t} · ${ids.length}명</div>`+ids.map(i=>`<span class="chip ${rows[i].name==sel?"on":""}" data-i="${i}" style="border-left-color:${ROLE_COLOR[rows[i].role]||"#60a5fa"}">${esc(rows[i].name)} <small>${f(rows[i].xp)}</small></span>`).join(""):""}).join("");
+}
+function pick(e){
+ if(e.target.closest("#setme")){ME=ME==sel?null:sel;lsSet(ME);showInfo();drawChart();return}
+ if(e.target.closest("#clr")){sel=null;$("info").textContent="점이나 이름을 눌러보세요.";drawChart();drawTable();return}
+ const c=e.target.closest("[data-i]");if(c){sel=rows[+c.dataset.i].name;showInfo();drawChart();drawTable()}}
 </script></body></html>
