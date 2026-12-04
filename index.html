@@ -1,0 +1,52 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>크루 기여도 순위표</title>
+<style>
+body{font-family:-apple-system,"Apple SD Gothic Neo",sans-serif;background:#12151c;color:#e8eaf0;margin:0;padding:16px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:#8b93a7;font-size:13px;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
+.card{background:#1d2230;border-radius:10px;padding:10px}.card b{display:block;font-size:18px}.card span{font-size:12px;color:#8b93a7}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:0;background:#1d2230;color:#fff;margin-bottom:8px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid #262c3b}th{cursor:pointer;color:#9fb0ff;position:sticky;top:0;background:#12151c}
+td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3){text-align:left}
+.bar{display:inline-block;height:6px;background:#5b7cff;border-radius:3px;vertical-align:middle;margin-left:6px}
+.pos{color:#4ade80}.neg{color:#f87171}.note{color:#8b93a7;font-size:12px;margin-top:12px;line-height:1.6}
+</style></head><body>
+<h1 id="t"></h1><div class="sub" id="s"></div><div class="cards" id="c"></div>
+<input id="q" placeholder="닉네임 검색"><div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
+<div class="note">
+· z점수 = (XP − 평균) ÷ 표준편차(모집단) / T점수 = 50 + 10×z (50이 평균)<br>
+· 지분 = 개인 XP ÷ 크루 총 XP / 상위 지분 = 순위순 누적 지분<br>
+· 일평균 = XP ÷ 가입 후 경과일(가입일 포함) / 주간 증가는 직전 기록 대비<br>
+· 헤더를 누르면 정렬됩니다.</div>
+<script>
+const COLS=[["rank","순위"],["name","닉네임"],["role","역할"],["xp","XP"],["share","지분%"],["cum","상위 누적%"],["z","z점수"],["T","T점수"],["pct","백분위"],["perDay","일평균XP"],["delta","증가분"],["dRank","증가순위"]];
+let rows=[],key="xp",dir=-1;
+const f=(n,d=0)=>n==null?"-":n.toLocaleString("ko-KR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const day=(a,b)=>Math.round((new Date(a)-new Date(b))/864e5);
+fetch("data.json?"+Date.now()).then(r=>r.json()).then(D=>{
+ const S=D.snapshots,cur=S[S.length-1],prev=S.length>1?S[S.length-2]:null,m=cur.members;
+ const n=m.length,tot=m.reduce((a,x)=>a+x.xp,0),mean=tot/n,sd=Math.sqrt(m.reduce((a,x)=>a+(x.xp-mean)**2,0)/n);
+ const sorted=[...m].sort((a,b)=>b.xp-a.xp);let cum=0;
+ sorted.forEach((x,i)=>{x.rank=i+1;cum+=x.xp;x.cum=cum/tot*100});
+ const pm=prev?Object.fromEntries(prev.members.map(x=>[x.name,x.xp])):{};
+ m.forEach(x=>{x.share=x.xp/tot*100;x.z=sd?(x.xp-mean)/sd:0;x.T=50+10*x.z;
+  x.pct=m.filter(y=>y.xp<=x.xp).length/n*100;
+  x.perDay=x.xp/Math.max(1,day(cur.date,x.joined)+1);
+  x.delta=prev&&x.name in pm?x.xp-pm[x.name]:null});
+ [...m].filter(x=>x.delta!=null).sort((a,b)=>b.delta-a.delta).forEach((x,i)=>x.dRank=i+1);
+ rows=m;
+ const top3=sorted.slice(0,3).reduce((a,x)=>a+x.share,0),med=[...m].map(x=>x.xp).sort((a,b)=>a-b)[Math.floor(n/2)];
+ t.textContent=D.crew+" 크루 기여도";s.textContent="기준일 "+cur.date+" · "+n+"명 집계";
+ c.innerHTML=[["총 XP",f(tot)],["평균",f(mean)],["중앙값",f(med)],["표준편차",f(sd)],["상위3 지분",f(top3,1)+"%"],["0XP 인원",m.filter(x=>x.xp==0).length+"명"]].map(a=>`<div class="card"><span>${a[0]}</span><b>${a[1]}</b></div>`).join("");
+ h.innerHTML=COLS.map(c=>`<th data-k="${c[0]}">${c[1]}</th>`).join("");
+ h.onclick=e=>{const k=e.target.dataset.k;if(!k)return;dir=k==key?-dir:(k=="name"||k=="role"||k=="rank"?1:-1);key=k;draw()};
+ q.oninput=draw;draw();
+});
+function draw(){
+ const w=q.value.trim().toLowerCase(),max=Math.max(...rows.map(x=>x.xp));
+ const r=rows.filter(x=>x.name.toLowerCase().includes(w)).sort((a,b)=>{const A=a[key]??-1e18,B=b[key]??-1e18;return (A>B?1:A<B?-1:0)*dir});
+ b.innerHTML=r.map(x=>`<tr><td>${x.rank}</td><td>${x.name}</td><td>${x.role}</td><td>${f(x.xp)}<span class="bar" style="width:${x.xp/max*60}px"></span></td><td>${f(x.share,2)}</td><td>${f(x.cum,1)}</td><td class="${x.z>=0?"pos":"neg"}">${f(x.z,2)}</td><td>${f(x.T,1)}</td><td>${f(x.pct,0)}</td><td>${f(x.perDay)}</td><td class="${x.delta>0?"pos":""}">${x.delta==null?"-":"+"+f(x.delta)}</td><td>${x.dRank??"-"}</td></tr>`).join("");
+}
+</script></body></html>
