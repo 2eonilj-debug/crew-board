@@ -34,14 +34,6 @@ tr.sel td{background:#2a3350}
 <h1 id="t">크루 기여도</h1><div class="sub" id="s"></div>
 <div class="cards" id="c"></div>
 
-<h2>순위표</h2>
-<div class="row">
- <input id="q" placeholder="내 닉네임 검색 → 그래프에 표시돼요">
- <select id="sk"></select>
- <button id="sd">내림차순 ▼</button>
-</div>
-<div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
-
 <h2>분포 그래프 <span style="font-size:12px;color:#8b93a7;font-weight:400">— 한 점 = 한 명 · 내 점이나 이름을 누르면 그래프에 이름이 뜨고 주변이 확대돼요 · '내 계정으로 저장'하면 다음부터 자동으로 표시돼요</span></h2>
 <div class="panel">
  <div class="row"><button id="m0" class="on">XP 그대로</button><button id="m1">로그 변환 (쏠림 완화)</button></div>
@@ -51,6 +43,14 @@ tr.sel td{background:#2a3350}
  <div class="legend" id="lg"></div>
  <div id="roster"></div>
 </div>
+
+<h2>순위표</h2>
+<div class="row">
+ <input id="q" placeholder="내 닉네임 검색 → 그래프에 표시돼요">
+ <select id="sk"></select>
+ <button id="sd">내림차순 ▼</button>
+</div>
+<div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
 
 <div class="note">
 · z점수 = (XP − 평균) ÷ 표준편차(모집단) / T점수 = 50 + 10×z (50이 평균)<br>
